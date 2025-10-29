@@ -1,7 +1,17 @@
-import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from 'zod';
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+
+// Conditional import for vscode - only available in VS Code extension context
+let vscode: any = null;
+try {
+    vscode = require('vscode');
+} catch (error) {
+    // VS Code module not available - running in standalone mode
+    console.log('[edit-tools] Running in standalone mode - VS Code API not available');
+}
 
 /**
  * Creates a new file in the VS Code workspace using WorkspaceEdit
@@ -19,47 +29,74 @@ export async function createWorkspaceFile(
 ): Promise<void> {
     console.log(`[createWorkspaceFile] Starting with path: ${workspacePath}, overwrite: ${overwrite}, ignoreIfExists: ${ignoreIfExists}`);
     
-    if (!vscode.workspace.workspaceFolders) {
-        throw new Error('No workspace folder is open');
-    }
+    if (vscode && vscode.workspace && vscode.workspace.workspaceFolders) {
+        // VS Code extension mode
+        const workspaceFolder = vscode.workspace.workspaceFolders[0];
+        const workspaceUri = workspaceFolder.uri;
 
-    const workspaceFolder = vscode.workspace.workspaceFolders[0];
-    const workspaceUri = workspaceFolder.uri;
-    
-    // Create URI for the target file
-    const fileUri = vscode.Uri.joinPath(workspaceUri, workspacePath);
-    console.log(`[createWorkspaceFile] File URI: ${fileUri.fsPath}`);
+        // Create URI for the target file
+        const fileUri = vscode.Uri.joinPath(workspaceUri, workspacePath);
+        console.log(`[createWorkspaceFile] File URI: ${fileUri.fsPath}`);
 
-    try {
-        // Create a WorkspaceEdit
-        const workspaceEdit = new vscode.WorkspaceEdit();
-        
-        // Convert content to Uint8Array
-        const contentBuffer = new TextEncoder().encode(content);
-        
-        // Add createFile operation to the edit
-        workspaceEdit.createFile(fileUri, {
-            contents: contentBuffer,
-            overwrite: overwrite,
-            ignoreIfExists: ignoreIfExists
-        });
-        
-        // Apply the edit
-        const success = await vscode.workspace.applyEdit(workspaceEdit);
-        
-        if (success) {
-            console.log(`[createWorkspaceFile] File created successfully: ${fileUri.fsPath}`);
-            
-            // Open the document to trigger linting
-            const document = await vscode.workspace.openTextDocument(fileUri);
-            await vscode.window.showTextDocument(document);
-            console.log(`[createWorkspaceFile] File opened in editor`);
-        } else {
-            throw new Error(`Failed to create file: ${fileUri.fsPath}`);
+        try {
+            // Create a WorkspaceEdit
+            const workspaceEdit = new vscode.WorkspaceEdit();
+
+            // Convert content to Uint8Array
+            const contentBuffer = new TextEncoder().encode(content);
+
+            // Add createFile operation to the edit
+            workspaceEdit.createFile(fileUri, {
+                contents: contentBuffer,
+                overwrite: overwrite,
+                ignoreIfExists: ignoreIfExists
+            });
+
+            // Apply the edit
+            const success = await vscode.workspace.applyEdit(workspaceEdit);
+
+            if (success) {
+                console.log(`[createWorkspaceFile] File created successfully: ${fileUri.fsPath}`);
+
+                // Open the document to trigger linting
+                const document = await vscode.workspace.openTextDocument(fileUri);
+                await vscode.window.showTextDocument(document);
+                console.log(`[createWorkspaceFile] File opened in editor`);
+            } else {
+                throw new Error(`Failed to create file: ${fileUri.fsPath}`);
+            }
+        } catch (error) {
+            console.error('[createWorkspaceFile] Error:', error);
+            throw error;
         }
-    } catch (error) {
-        console.error('[createWorkspaceFile] Error:', error);
-        throw error;
+    } else {
+        // Standalone mode - use Node.js fs
+        try {
+            const fullPath = path.resolve(process.cwd(), workspacePath);
+
+            // Check if file exists
+            if (fs.existsSync(fullPath)) {
+                if (ignoreIfExists) {
+                    console.log(`[createWorkspaceFile] File exists and ignoreIfExists=true, skipping: ${fullPath}`);
+                    return;
+                } else if (!overwrite) {
+                    throw new Error(`File already exists: ${fullPath}`);
+                }
+            }
+
+            // Ensure directory exists
+            const dir = path.dirname(fullPath);
+            if (!fs.existsSync(dir)) {
+                fs.mkdirSync(dir, { recursive: true });
+            }
+
+            // Write file
+            fs.writeFileSync(fullPath, content, 'utf8');
+            console.log(`[createWorkspaceFile] File created successfully: ${fullPath}`);
+        } catch (error) {
+            console.error('[createWorkspaceFile] Error:', error);
+            throw error;
+        }
     }
 }
 
@@ -128,7 +165,7 @@ export async function replaceWorkspaceFileLines(
         }
         
         // Apply the edit
-        const success = await editor.edit((editBuilder) => {
+        const success = await editor.edit((editBuilder: any) => {
             editBuilder.replace(range, content);
         });
         

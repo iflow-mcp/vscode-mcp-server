@@ -1,5 +1,5 @@
 {
-  "name": "vscode-mcp-server",
+  "name": "@iflow-mcp/vscode-mcp-server",
   "icon": "media/logo.png",
   "displayName": "vscode-mcp-server",
   "description": "VS Code as a MCP server",
@@ -17,6 +17,9 @@
     "onStartupFinished"
   ],
   "main": "./out/extension.js",
+  "bin": {
+    "vscode-mcp-server": "./out/standalone.js"
+  },
   "contributes": {
     "configuration": {
       "title": "MCP Server",

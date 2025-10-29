@@ -1,8 +1,17 @@
-import * as vscode from 'vscode';
 import * as path from 'path';
+import * as fs from 'fs';
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from 'zod';
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+
+// Conditional import for vscode - only available in VS Code extension context
+let vscode: any = null;
+try {
+    vscode = require('vscode');
+} catch (error) {
+    // VS Code module not available - running in standalone mode
+    console.log('[file-tools] Running in standalone mode - VS Code API not available');
+}
 
 // Type for file listing results
 export type FileListingResult = Array<{path: string, type: 'file' | 'directory'}>;
@@ -22,44 +31,89 @@ const DEFAULT_MAX_CHARACTERS = 100000;
 export async function listWorkspaceFiles(workspacePath: string, recursive: boolean = false): Promise<FileListingResult> {
     console.log(`[listWorkspaceFiles] Starting with path: ${workspacePath}, recursive: ${recursive}`);
     
-    if (!vscode.workspace.workspaceFolders) {
-        throw new Error('No workspace folder is open');
-    }
+    if (vscode && vscode.workspace && vscode.workspace.workspaceFolders) {
+        // VS Code extension mode
+        const workspaceFolder = vscode.workspace.workspaceFolders[0];
+        const workspaceUri = workspaceFolder.uri;
 
-    const workspaceFolder = vscode.workspace.workspaceFolders[0];
-    const workspaceUri = workspaceFolder.uri;
-    
-    // Create URI for the target directory
-    const targetUri = vscode.Uri.joinPath(workspaceUri, workspacePath);
-    console.log(`[listWorkspaceFiles] Target URI: ${targetUri.fsPath}`);
+        // Create URI for the target directory
+        const targetUri = vscode.Uri.joinPath(workspaceUri, workspacePath);
+        console.log(`[listWorkspaceFiles] Target URI: ${targetUri.fsPath}`);
 
-    async function processDirectory(dirUri: vscode.Uri, currentPath: string = ''): Promise<FileListingResult> {
-        const entries = await vscode.workspace.fs.readDirectory(dirUri);
-        const result: FileListingResult = [];
+        async function processDirectory(dirUri: any, currentPath: string = ''): Promise<FileListingResult> {
+            const entries = await vscode.workspace.fs.readDirectory(dirUri);
+            const result: FileListingResult = [];
 
-        for (const [name, type] of entries) {
-            const entryPath = currentPath ? path.join(currentPath, name) : name;
-            const itemType: 'file' | 'directory' = (type & vscode.FileType.Directory) ? 'directory' : 'file';
-            
-            result.push({ path: entryPath, type: itemType });
+            for (const [name, type] of entries) {
+                const entryPath = currentPath ? path.join(currentPath, name) : name;
+                const itemType: 'file' | 'directory' = (type & vscode.FileType.Directory) ? 'directory' : 'file';
 
-            if (recursive && itemType === 'directory') {
-                const subDirUri = vscode.Uri.joinPath(dirUri, name);
-                const subEntries = await processDirectory(subDirUri, entryPath);
-                result.push(...subEntries);
+                result.push({ path: entryPath, type: itemType });
+
+                if (recursive && itemType === 'directory') {
+                    const subDirUri = vscode.Uri.joinPath(dirUri, name);
+                    const subEntries = await processDirectory(subDirUri, entryPath);
+                    result.push(...subEntries);
+                }
             }
+
+            return result;
         }
 
-        return result;
-    }
+        try {
+            const result = await processDirectory(targetUri);
+            console.log(`[listWorkspaceFiles] Found ${result.length} entries`);
+            return result;
+        } catch (error) {
+            console.error('[listWorkspaceFiles] Error:', error);
+            throw error;
+        }
+    } else {
+        // Standalone mode - use Node.js fs
+        const results: FileListingResult = [];
 
-    try {
-        const result = await processDirectory(targetUri);
-        console.log(`[listWorkspaceFiles] Found ${result.length} entries`);
-        return result;
-    } catch (error) {
-        console.error('[listWorkspaceFiles] Error:', error);
-        throw error;
+        try {
+            const fullPath = path.resolve(process.cwd(), workspacePath);
+
+            if (!fs.existsSync(fullPath)) {
+                throw new Error(`Path does not exist: ${fullPath}`);
+            }
+
+            const stat = fs.statSync(fullPath);
+            if (!stat.isDirectory()) {
+                // If it's a file, return the file itself
+                return [{
+                    path: workspacePath,
+                    type: 'file'
+                }];
+            }
+
+            const entries = fs.readdirSync(fullPath, { withFileTypes: true });
+
+            for (const entry of entries) {
+                const entryPath = path.join(workspacePath, entry.name);
+
+                results.push({
+                    path: entryPath,
+                    type: entry.isDirectory() ? 'directory' : 'file'
+                });
+
+                // Recursively list subdirectories if requested
+                if (recursive && entry.isDirectory()) {
+                    try {
+                        const subResults = await listWorkspaceFiles(entryPath, true);
+                        results.push(...subResults);
+                    } catch (error) {
+                        console.warn(`[listWorkspaceFiles] Warning: Could not read subdirectory ${entryPath}: ${error instanceof Error ? error.message : String(error)}`);
+                    }
+                }
+            }
+        } catch (error) {
+            console.error(`[listWorkspaceFiles] Error listing files in ${workspacePath}: ${error instanceof Error ? error.message : String(error)}`);
+            throw error;
+        }
+
+        return results;
     }
 }
 
@@ -81,74 +135,141 @@ export async function readWorkspaceFile(
 ): Promise<string> {
     console.log(`[readWorkspaceFile] Starting with path: ${workspacePath}, encoding: ${encoding}, maxCharacters: ${maxCharacters}, startLine: ${startLine}, endLine: ${endLine}`);
     
-    if (!vscode.workspace.workspaceFolders) {
-        throw new Error('No workspace folder is open');
-    }
+    if (vscode && vscode.workspace && vscode.workspace.workspaceFolders) {
+        // VS Code extension mode
+        const workspaceFolder = vscode.workspace.workspaceFolders[0];
+        const workspaceUri = workspaceFolder.uri;
 
-    const workspaceFolder = vscode.workspace.workspaceFolders[0];
-    const workspaceUri = workspaceFolder.uri;
-    
-    // Create URI for the target file
-    const fileUri = vscode.Uri.joinPath(workspaceUri, workspacePath);
-    console.log(`[readWorkspaceFile] File URI: ${fileUri.fsPath}`);
+        // Create URI for the target file
+        const fileUri = vscode.Uri.joinPath(workspaceUri, workspacePath);
+        console.log(`[readWorkspaceFile] File URI: ${fileUri.fsPath}`);
 
-    try {
-        // Read the file content as Uint8Array
-        const fileContent = await vscode.workspace.fs.readFile(fileUri);
-        console.log(`[readWorkspaceFile] File read successfully, size: ${fileContent.byteLength} bytes`);
-        
-        if (encoding === 'base64') {
-            // Special case for base64 encoding
-            if (fileContent.byteLength > maxCharacters) {
-                throw new Error(`File content exceeds the maximum character limit (approx. ${fileContent.byteLength} bytes vs ${maxCharacters} allowed)`);
-            }
-            
-            // For base64, we cannot extract lines meaningfully, so we ignore startLine and endLine
-            if (startLine >= 0 || endLine >= 0) {
-                console.warn(`[readWorkspaceFile] Line numbers specified for base64 encoding, ignoring`);
-            }
-            
-            return Buffer.from(fileContent).toString('base64');
-        } else {
-            // Regular text encoding (utf-8, latin1, etc.)
-            const textDecoder = new TextDecoder(encoding);
-            const textContent = textDecoder.decode(fileContent);
-            
-            // Check if the character count exceeds the limit
-            if (textContent.length > maxCharacters) {
-                throw new Error(`File content exceeds the maximum character limit (${textContent.length} vs ${maxCharacters} allowed)`);
-            }
-            
-            // If line numbers are specified and valid, extract just those lines
-            if (startLine >= 0 || endLine >= 0) {
-                // Split the content into lines
-                const lines = textContent.split('\n');
-                
-                // Set effective start and end lines
-                const effectiveStartLine = startLine >= 0 ? startLine : 0;
-                const effectiveEndLine = endLine >= 0 ? Math.min(endLine, lines.length - 1) : lines.length - 1;
-                
-                // Validate line numbers
-                if (effectiveStartLine >= lines.length) {
-                    throw new Error(`Start line ${effectiveStartLine + 1} is out of range (1-${lines.length})`);
+        try {
+            // Read the file content as Uint8Array
+            const fileContent = await vscode.workspace.fs.readFile(fileUri);
+            console.log(`[readWorkspaceFile] File read successfully, size: ${fileContent.byteLength} bytes`);
+
+            if (encoding === 'base64') {
+                // Special case for base64 encoding
+                if (fileContent.byteLength > maxCharacters) {
+                    throw new Error(`File content exceeds the maximum character limit (approx. ${fileContent.byteLength} bytes vs ${maxCharacters} allowed)`);
                 }
-                
-                // Make sure endLine is not less than startLine
-                if (effectiveEndLine < effectiveStartLine) {
-                    throw new Error(`End line ${effectiveEndLine + 1} is less than start line ${effectiveStartLine + 1}`);
+
+                // For base64, we cannot extract lines meaningfully, so we ignore startLine and endLine
+                if (startLine >= 0 || endLine >= 0) {
+                    console.warn(`[readWorkspaceFile] Line numbers specified for base64 encoding, ignoring`);
                 }
-                
-                // Extract the requested lines and join them back together
-                const partialContent = lines.slice(effectiveStartLine, effectiveEndLine + 1).join('\n');
-                console.log(`[readWorkspaceFile] Returning lines ${effectiveStartLine + 1}-${effectiveEndLine + 1}, length: ${partialContent.length} characters`);
-                return partialContent;
+
+                return Buffer.from(fileContent).toString('base64');
+            } else {
+                // Regular text encoding (utf-8, latin1, etc.)
+                const textDecoder = new TextDecoder(encoding);
+                const textContent = textDecoder.decode(fileContent);
+
+                // Check if the character count exceeds the limit
+                if (textContent.length > maxCharacters) {
+                    throw new Error(`File content exceeds the maximum character limit (${textContent.length} vs ${maxCharacters} allowed)`);
+                }
+
+                // If line numbers are specified and valid, extract just those lines
+                if (startLine >= 0 || endLine >= 0) {
+                    // Split the content into lines
+                    const lines = textContent.split('\n');
+
+                    // Set effective start and end lines
+                    const effectiveStartLine = startLine >= 0 ? startLine : 0;
+                    const effectiveEndLine = endLine >= 0 ? Math.min(endLine, lines.length - 1) : lines.length - 1;
+
+                    // Validate line numbers
+                    if (effectiveStartLine >= lines.length) {
+                        throw new Error(`Start line ${effectiveStartLine + 1} is out of range (1-${lines.length})`);
+                    }
+
+                    // Make sure endLine is not less than startLine
+                    if (effectiveEndLine < effectiveStartLine) {
+                        throw new Error(`End line ${effectiveEndLine + 1} is less than start line ${effectiveStartLine + 1}`);
+                    }
+
+                    // Extract the requested lines and join them back together
+                    const partialContent = lines.slice(effectiveStartLine, effectiveEndLine + 1).join('\n');
+                    console.log(`[readWorkspaceFile] Returning lines ${effectiveStartLine + 1}-${effectiveEndLine + 1}, length: ${partialContent.length} characters`);
+                    return partialContent;
+                }
+
+                return textContent;
             }
-            
-            return textContent;
+        } catch (error) {
+            console.error('[readWorkspaceFile] Error:', error);
+            throw error;
         }
-    } catch (error) {
-        console.error('[readWorkspaceFile] Error:', error);
-        throw error;
+    } else {
+        // Standalone mode - use Node.js fs
+        try {
+            const fullPath = path.resolve(process.cwd(), workspacePath);
+
+            if (!fs.existsSync(fullPath)) {
+                throw new Error(`File does not exist: ${fullPath}`);
+            }
+
+            const stat = fs.statSync(fullPath);
+            if (!stat.isFile()) {
+                throw new Error(`Path is not a file: ${fullPath}`);
+            }
+
+            if (encoding === 'base64') {
+                // Special case for base64 encoding
+                const fileContent = fs.readFileSync(fullPath);
+
+                if (fileContent.byteLength > maxCharacters) {
+                    throw new Error(`File content exceeds the maximum character limit (approx. ${fileContent.byteLength} bytes vs ${maxCharacters} allowed)`);
+                }
+
+                // For base64, we cannot extract lines meaningfully, so we ignore startLine and endLine
+                if (startLine >= 0 || endLine >= 0) {
+                    console.warn(`[readWorkspaceFile] Line numbers specified for base64 encoding, ignoring`);
+                }
+
+                return fileContent.toString('base64');
+            } else {
+                // Regular text encoding
+                const textContent = fs.readFileSync(fullPath, { encoding: encoding as BufferEncoding });
+
+                // Check if the character count exceeds the limit
+                if (textContent.length > maxCharacters) {
+                    throw new Error(`File content exceeds the maximum character limit (${textContent.length} vs ${maxCharacters} allowed)`);
+                }
+
+                // If line numbers are specified and valid, extract just those lines
+                if (startLine >= 0 || endLine >= 0) {
+                    // Split the content into lines
+                    const lines = textContent.split('\n');
+
+                    // Set effective start and end lines
+                    const effectiveStartLine = startLine >= 0 ? startLine : 0;
+                    const effectiveEndLine = endLine >= 0 ? Math.min(endLine, lines.length - 1) : lines.length - 1;
+
+                    // Validate line numbers
+                    if (effectiveStartLine >= lines.length) {
+                        throw new Error(`Start line ${effectiveStartLine + 1} is out of range (1-${lines.length})`);
+                    }
+
+                    // Make sure endLine is not less than startLine
+                    if (effectiveEndLine < effectiveStartLine) {
+                        throw new Error(`End line ${effectiveEndLine + 1} is less than start line ${effectiveStartLine + 1}`);
+                    }
+
+                    // Extract the requested lines and join them back together
+                    const partialContent = lines.slice(effectiveStartLine, effectiveEndLine + 1).join('\n');
+                    console.log(`[readWorkspaceFile] Returning lines ${effectiveStartLine + 1}-${effectiveEndLine + 1}, length: ${partialContent.length} characters`);
+                    return partialContent;
+                }
+
+                return textContent;
+            }
+        } catch (error) {
+            console.error('[readWorkspaceFile] Error:', error);
+            throw error;
+        }
     }
 }
 

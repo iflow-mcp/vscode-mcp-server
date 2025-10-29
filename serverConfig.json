@@ -1,0 +1,3 @@
+{
+    "serverConfig": "{\"mcpServers\":{\"vscode-mcp-server\":{\"command\":\"npx\",\"args\":[\"-y\",\"@iflow-mcp/vscode-mcp-server\"],\"values\":{}}}}"
+}

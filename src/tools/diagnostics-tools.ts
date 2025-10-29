@@ -1,4 +1,12 @@
-import * as vscode from 'vscode';
+// Conditional import for vscode module
+let vscode: any = null;
+try {
+    vscode = require('vscode');
+    console.log('[diagnostics-tools] Running in VS Code extension mode');
+} catch (error) {
+    console.log('[diagnostics-tools] Running in standalone mode - VS Code API not available');
+}
+
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from 'zod';
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -9,8 +17,13 @@ import * as path from 'path';
  * @param filePath Optional file path to check
  * @returns Array of [Uri, Diagnostic[]] tuples
  */
-function getDiagnostics(filePath?: string): [vscode.Uri, vscode.Diagnostic[]][] {
+function getDiagnostics(filePath?: string): any[] {
     console.log(`[getDiagnostics] Starting with filePath: ${filePath || 'all files'}`);
+
+    if (!vscode) {
+        console.log('[getDiagnostics] VS Code API not available in standalone mode');
+        return []; // Return empty array in standalone mode
+    }
     
     // If filePath is provided, get diagnostics for that file only
     if (filePath) {
@@ -39,7 +52,11 @@ function getDiagnostics(filePath?: string): [vscode.Uri, vscode.Diagnostic[]][] 
  * @param severity The diagnostic severity level
  * @returns String representation of the severity
  */
-function getSeverityName(severity: vscode.DiagnosticSeverity): string {
+function getSeverityName(severity: any): string {
+    if (!vscode) {
+        return 'Unknown'; // Fallback in standalone mode
+    }
+
     switch (severity) {
         case vscode.DiagnosticSeverity.Error:
             return 'Error';
@@ -59,9 +76,9 @@ function getSeverityName(severity: vscode.DiagnosticSeverity): string {
  * @param uri The Uri to convert
  * @returns Path relative to workspace root
  */
-function uriToWorkspacePath(uri: vscode.Uri): string {
-    if (!vscode.workspace.workspaceFolders) {
-        return uri.fsPath;
+function uriToWorkspacePath(uri: any): string {
+    if (!vscode || !vscode.workspace.workspaceFolders) {
+        return uri.fsPath || uri.toString();
     }
 
     const workspaceFolder = vscode.workspace.workspaceFolders[0];
@@ -81,8 +98,8 @@ function uriToWorkspacePath(uri: vscode.Uri): string {
  * @returns Formatted diagnostics as string or object
  */
 function formatDiagnostics(
-    diagnostics: [vscode.Uri, vscode.Diagnostic[]][], 
-    severities: vscode.DiagnosticSeverity[],
+    diagnostics: any[],
+    severities: any[],
     format: 'text' | 'json' = 'text',
     includeSource: boolean = true
 ): string | object {

@@ -1,4 +1,12 @@
-import * as vscode from 'vscode';
+// Conditional import for vscode module
+let vscode: any = null;
+try {
+    vscode = require('vscode');
+    console.log('[shell-tools] Running in VS Code extension mode');
+} catch (error) {
+    console.log('[shell-tools] Running in standalone mode - VS Code API not available');
+}
+
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from 'zod';
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -9,7 +17,11 @@ import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
  * @param timeout Maximum time to wait in milliseconds
  * @returns Promise that resolves to true if shell integration became available
  */
-async function waitForShellIntegration(terminal: vscode.Terminal, timeout = 1000): Promise<boolean> {
+async function waitForShellIntegration(terminal: any, timeout = 1000): Promise<boolean> {
+    if (!vscode) {
+        return false; // No shell integration in standalone mode
+    }
+
     if (terminal.shellIntegration) {
         return true;
     }
@@ -20,7 +32,7 @@ async function waitForShellIntegration(terminal: vscode.Terminal, timeout = 1000
             resolve(false);
         }, timeout);
 
-        const disposable = vscode.window.onDidChangeTerminalShellIntegration(e => {
+        const disposable = vscode.window.onDidChangeTerminalShellIntegration((e: any) => {
             if (e.terminal === terminal && terminal.shellIntegration) {
                 clearTimeout(timeoutId);
                 disposable.dispose();
@@ -39,7 +51,7 @@ async function waitForShellIntegration(terminal: vscode.Terminal, timeout = 1000
  * @returns Promise that resolves with the command output
  */
 export async function executeShellCommand(
-    terminal: vscode.Terminal,
+    terminal: any,
     command: string,
     cwd?: string,
     timeout: number = 10000
@@ -92,7 +104,7 @@ export async function executeShellCommand(
  * @param server MCP server instance
  * @param terminal The terminal to use for command execution
  */
-export function registerShellTools(server: McpServer, terminal?: vscode.Terminal): void {
+export function registerShellTools(server: McpServer, terminal?: any): void {
     // Add execute_shell_command tool
     server.tool(
         'execute_shell_command_code',

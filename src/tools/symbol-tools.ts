@@ -1,4 +1,12 @@
-import * as vscode from 'vscode';
+// Conditional import for vscode module
+let vscode: any = null;
+try {
+    vscode = require('vscode');
+    console.log('[symbol-tools] Running in VS Code extension mode');
+} catch (error) {
+    console.log('[symbol-tools] Running in standalone mode - VS Code API not available');
+}
+
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from 'zod';
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -11,7 +19,11 @@ import { logger } from '../utils/logger';
  * @param kind The symbol kind enum value
  * @returns String representation of the symbol kind
  */
-function symbolKindToString(kind: vscode.SymbolKind): string {
+function symbolKindToString(kind: any): string {
+    if (!vscode) {
+        return 'Unknown'; // Fallback in standalone mode
+    }
+
     switch (kind) {
         case vscode.SymbolKind.File: return 'File';
         case vscode.SymbolKind.Module: return 'Module';
@@ -48,9 +60,9 @@ function symbolKindToString(kind: vscode.SymbolKind): string {
  * @param uri The URI to convert
  * @returns Path relative to workspace root
  */
-function uriToWorkspacePath(uri: vscode.Uri): string {
-    if (!vscode.workspace.workspaceFolders) {
-        return uri.fsPath;
+function uriToWorkspacePath(uri: any): string {
+    if (!vscode || !vscode.workspace.workspaceFolders) {
+        return uri.fsPath || uri.toString();
     }
 
     const workspaceFolder = vscode.workspace.workspaceFolders[0];
@@ -67,15 +79,19 @@ function uriToWorkspacePath(uri: vscode.Uri): string {
  * @param line The line number (0-based)
  * @returns The line content as a string or undefined if not available
  */
-async function getPreview(uri: vscode.Uri, line?: number): Promise<string | undefined> {
+async function getPreview(uri: any, line?: number): Promise<string | undefined> {
     if (line === undefined) {
         return undefined;
+    }
+
+    if (!vscode) {
+        return undefined; // No preview in standalone mode
     }
 
     try {
         // Try to open the document from VS Code's text document manager
         const documents = vscode.workspace.textDocuments;
-        let document = documents.find(doc => doc.uri.toString() === uri.toString());
+        let document = documents.find((doc: any) => doc.uri.toString() === uri.toString());
         
         // If document is not already open, try to read it from the file system
         if (!document) {
@@ -110,7 +126,11 @@ async function getPreview(uri: vscode.Uri, line?: number): Promise<string | unde
  * @param line The line number (0-based)
  * @returns The text content of the line or undefined if line doesn't exist
  */
-async function getLineText(uri: vscode.Uri, line: number): Promise<string | undefined> {
+async function getLineText(uri: any, line: number): Promise<string | undefined> {
+    if (!vscode) {
+        return undefined; // No line text in standalone mode
+    }
+
     try {
         // Open the document using VS Code's API
         const document = await vscode.workspace.openTextDocument(uri);
@@ -157,8 +177,8 @@ function processHoverContent(content: any): string {
  * @returns Hover information for the symbol
  */
 export async function getSymbolHoverInfo(
-    uri: vscode.Uri,
-    position: vscode.Position
+    uri: any,
+    position: any
 ): Promise<{
     hovers: Array<{
         contents: string[];
@@ -170,19 +190,23 @@ export async function getSymbolHoverInfo(
     }>;
 }> {
     logger.info(`[getSymbolHoverInfo] Getting hover info for ${uri.toString()} at position (${position.line},${position.character})`);
-    
+
+    if (!vscode) {
+        return { hovers: [] }; // No hover info in standalone mode
+    }
+
     try {
         // Execute the hover provider
-        const commandResult = await vscode.commands.executeCommand<vscode.Hover[]>(
+        const commandResult = await vscode.commands.executeCommand(
             'vscode.executeHoverProvider',
             uri,
             position
         ) || [];
-        
+
         logger.info(`[getSymbolHoverInfo] Found ${commandResult.length} hover results`);
-        
+
         // Map the hover results to a more friendly format
-        const hovers = await Promise.all(commandResult.map(async hover => {
+        const hovers = await Promise.all(commandResult.map(async (hover: any) => {
             // Process the contents
             let contents: string[] = [];
             
@@ -238,24 +262,28 @@ export async function searchWorkspaceSymbols(query: string, maxResults: number =
 }> {
     logger.info(`[searchWorkspaceSymbols] Starting with query: "${query}", maxResults: ${maxResults}`);
     
+    if (!vscode) {
+        return { symbols: [], total: 0 }; // No symbols in standalone mode
+    }
+
     try {
         // Execute the workspace symbol provider
-        const symbols = await vscode.commands.executeCommand<vscode.SymbolInformation[]>(
+        const symbols = await vscode.commands.executeCommand(
             'vscode.executeWorkspaceSymbolProvider',
             query
         ) || [];
-        
+
         logger.info(`[searchWorkspaceSymbols] Found ${symbols.length} symbols`);
-        
+
         // Get total count before limiting
         const totalCount = symbols.length;
-        
+
         // Apply limit
         const limitedSymbols = symbols.slice(0, maxResults);
-        
+
         // Format the results
         const result = {
-            symbols: limitedSymbols.map(symbol => {
+            symbols: limitedSymbols.map((symbol: any) => {
                 const formatted = {
                     name: symbol.name,
                     kind: symbolKindToString(symbol.kind),
@@ -296,7 +324,7 @@ export async function searchWorkspaceSymbols(query: string, maxResults: number =
  * @returns Formatted symbol information with hierarchy
  */
 export async function getDocumentSymbols(
-    uri: vscode.Uri, 
+    uri: any,
     maxDepth?: number
 ): Promise<{
     symbols: Array<{
@@ -318,21 +346,25 @@ export async function getDocumentSymbols(
     totalByKind: Record<string, number>;
 }> {
     logger.info(`[getDocumentSymbols] Getting symbols for ${uri.toString()}, maxDepth: ${maxDepth}`);
-    
+
+    if (!vscode) {
+        return { symbols: [], total: 0, totalByKind: {} }; // No symbols in standalone mode
+    }
+
     try {
         // Execute the document symbol provider
-        const symbols = await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+        const symbols = await vscode.commands.executeCommand(
             'vscode.executeDocumentSymbolProvider',
             uri
         ) || [];
-        
+
         logger.info(`[getDocumentSymbols] Found ${symbols.length} top-level symbols`);
-        
+
         const flatSymbols: any[] = [];
         const kindCounts: Record<string, number> = {};
-        
+
         // Recursive function to process symbols and their children
-        function processSymbols(symbols: vscode.DocumentSymbol[], depth: number = 0) {
+        function processSymbols(symbols: any[], depth: number = 0) {
             for (const symbol of symbols) {
                 // Skip if max depth exceeded
                 if (maxDepth !== undefined && depth > maxDepth) {

@@ -1,4 +1,11 @@
-import * as vscode from 'vscode';
+// Conditional import for vscode module
+let vscode: any = null;
+try {
+    vscode = require('vscode');
+    console.log('[logger] Running in VS Code extension mode');
+} catch (error) {
+    console.log('[logger] Running in standalone mode - VS Code API not available');
+}
 
 /**
  * Logger class for MCP Server extension
@@ -6,10 +13,19 @@ import * as vscode from 'vscode';
  */
 export class Logger {
     private static instance: Logger;
-    private outputChannel: vscode.OutputChannel;
+    private outputChannel: any;
 
     private constructor() {
-        this.outputChannel = vscode.window.createOutputChannel('MCP Server Extension');
+        if (vscode) {
+            this.outputChannel = vscode.window.createOutputChannel('MCP Server Extension');
+        } else {
+            // Fallback to console logging in standalone mode
+            this.outputChannel = {
+                appendLine: (message: string) => console.log(message),
+                show: () => {},
+                dispose: () => {}
+            };
+        }
     }
 
     /**
