@@ -18,14 +18,14 @@ class MockTerminal {
     constructor() {}
 
     sendText(text: string, addNewLine?: boolean): void {
-        console.log(`[Terminal] ${text}`);
+        console.error(`[Terminal] ${text}`);
         // Execute the command directly in standalone mode
         if (text.trim()) {
-            const child = spawn('sh', ['-c', text], { 
+            const child = spawn('sh', ['-c', text], {
                 stdio: 'inherit',
                 cwd: process.cwd()
             });
-            
+
             child.on('error', (error) => {
                 console.error(`[Terminal] Command failed: ${error.message}`);
             });
@@ -33,15 +33,15 @@ class MockTerminal {
     }
 
     show(preserveFocus?: boolean): void {
-        console.log('[Terminal] Terminal shown');
+        console.error('[Terminal] Terminal shown');
     }
 
     hide(): void {
-        console.log('[Terminal] Terminal hidden');
+        console.error('[Terminal] Terminal hidden');
     }
 
     dispose(): void {
-        console.log('[Terminal] Terminal disposed');
+        console.error('[Terminal] Terminal disposed');
     }
 }
 
@@ -82,7 +82,7 @@ async function listWorkspaceFiles(dirPath: string, recursive: boolean = false): 
                     const subResults = await listWorkspaceFiles(entryPath, true);
                     results.push(...subResults);
                 } catch (error) {
-                    console.warn(`[listWorkspaceFiles] Warning: Could not read subdirectory ${entryPath}: ${error instanceof Error ? error.message : String(error)}`);
+                    console.error(`[listWorkspaceFiles] Warning: Could not read subdirectory ${entryPath}: ${error instanceof Error ? error.message : String(error)}`);
                 }
             }
         }
@@ -95,13 +95,13 @@ async function listWorkspaceFiles(dirPath: string, recursive: boolean = false): 
 }
 
 async function main() {
-    console.log('Starting VS Code MCP Server in standalone mode...');
-    
+    console.error('Starting VS Code MCP Server in standalone mode...');
+
     // Parse command line arguments
     const args = process.argv.slice(2);
     let port = 3000;
     let host = '127.0.0.1';
-    
+
     // Simple argument parsing
     for (let i = 0; i < args.length; i++) {
         if (args[i] === '--port' && i + 1 < args.length) {
@@ -111,7 +111,7 @@ async function main() {
             host = args[i + 1];
             i++; // Skip the next argument
         } else if (args[i] === '--help' || args[i] === '-h') {
-            console.log(`
+            console.error(`
 Usage: vscode-mcp-server [options]
 
 Options:
@@ -129,7 +129,7 @@ Example:
     try {
         // Create mock terminal
         const mockTerminal = new MockTerminal() as any;
-        
+
         // Default tool configuration - enable all tools
         const toolConfig: ToolConfiguration = {
             file: true,
@@ -141,25 +141,25 @@ Example:
 
         // Create and configure the MCP server
         const mcpServer = new MCPServer(port, host, mockTerminal, toolConfig);
-        
+
         // Set up file listing callback
         mcpServer.setFileListingCallback(listWorkspaceFiles);
-        
+
         // Setup tools
         mcpServer.setupTools();
-        
+
         // Start the server
         await mcpServer.start();
-        
-        console.log(`✅ VS Code MCP Server is running at http://${host}:${port}/mcp`);
-        console.log('Press Ctrl+C to stop the server');
-        
+
+        console.error(`✅ VS Code MCP Server is running at http://${host}:${port}/mcp`);
+        console.error('Press Ctrl+C to stop the server');
+
         // Handle graceful shutdown
         process.on('SIGINT', async () => {
-            console.log('\n🛑 Shutting down server...');
+            console.error('\n🛑 Shutting down server...');
             try {
                 await mcpServer.stop();
-                console.log('✅ Server stopped successfully');
+                console.error('✅ Server stopped successfully');
                 process.exit(0);
             } catch (error) {
                 console.error('❌ Error stopping server:', error);
@@ -168,10 +168,10 @@ Example:
         });
 
         process.on('SIGTERM', async () => {
-            console.log('\n🛑 Received SIGTERM, shutting down server...');
+            console.error('\n🛑 Received SIGTERM, shutting down server...');
             try {
                 await mcpServer.stop();
-                console.log('✅ Server stopped successfully');
+                console.error('✅ Server stopped successfully');
                 process.exit(0);
             } catch (error) {
                 console.error('❌ Error stopping server:', error);
